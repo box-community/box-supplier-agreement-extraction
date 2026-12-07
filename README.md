@@ -4,9 +4,12 @@ A minimal, runnable sample that turns a supplier agreement stored in Box into
 structured procurement data using
 [Box AI Extract](https://developer.box.com/guides/box-ai/ai-tutorials/extract-metadata-structured).
 
-It shows the two complex field types that structured extraction supports
-beyond scalars: `struct` for grouped vendor details, and `table` for a
-repeating delivery schedule. The script calls
+It extracts multi-page pricing tables and delivery schedules as clean rows,
+using the two complex field types that structured extraction supports beyond
+scalars: `struct` for grouped vendor details, and `table` for the pricing
+table and the repeating delivery schedule. In the sample agreement, the
+pricing table starts on page 1 and continues on page 2, and Box AI returns all
+eight line items as one list. The script calls
 `POST /2.0/ai/extract_structured` with the Enhanced Extract Agent, then maps
 the response into a flat procurement record you can hand to an ERP,
 procurement platform, or project tracker.
@@ -19,7 +22,7 @@ This is the companion repository to the tutorial:
 | Field type | Returns | Use it for |
 | --- | --- | --- |
 | `struct` | A single nested JSON object | Related values that belong together, such as a vendor's legal name, address, and contact details |
-| `table` | An array of JSON objects sharing one schema | Repeating rows, such as delivery milestones, line items, or payment schedules |
+| `table` | An array of JSON objects sharing one schema | Repeating rows, such as pricing table line items, delivery milestones, or payment schedules |
 
 These types mirror how the data is actually used downstream. Instead of
 parsing one long vendor block or collapsing a schedule into a single string
@@ -111,7 +114,9 @@ python app.py
 ```
 
 The script prints the raw extraction, then the mapped procurement record.
-Output looks similar to this:
+With the sample agreement, the raw extraction looks similar to this. The
+`pricing_table` list includes the line items from both pages of the pricing
+table:
 
 ```json
 {
@@ -119,36 +124,67 @@ Output looks similar to this:
   "payment_terms": "Net 45",
   "vendor": {
     "legal_name": "Nexus Industrial Solutions Ltd.",
-    "address": "47 Canary Wharf, Level 12, London, E14 5AB",
+    "address": "47 Canary Wharf, Level 12\nLondon, E14 5AB",
     "country": "United Kingdom",
-    "contact_person": "Oliver Hartmann",
+    "contact_person": "Oliver Hartmann, Account Director",
     "email": "o.hartmann@nexusindustrial.co.uk",
     "phone": "+44 20 7946 0832"
   },
+  "pricing_table": [
+    {"sku": "NX-SRVRK-4U", "item": "Nexus 4U Server Rack — 42U, 800mm, with PDU", "quantity": 12, "unit_price": 3450, "line_total": 39330},
+    {"sku": "NX-UPS-20KVA", "item": "Uninterruptible Power Supply 20kVA Rack-Mount", "quantity": 6, "unit_price": 8200, "line_total": 46740},
+    {"sku": "NX-CAB-MMF-OM4", "item": "OM4 Multi-Mode Fibre Patch Cable 3m (12-pack)", "quantity": 60, "unit_price": 310, "line_total": 16740},
+    {"sku": "NX-SW-48G-POE", "item": "48-Port Gigabit PoE+ Managed Switch", "quantity": 20, "unit_price": 5600, "line_total": 104160},
+    {"sku": "NX-FW-NGFW-ENT", "item": "Next-Gen Firewall — Enterprise Cluster (HA pair)", "quantity": 4, "unit_price": 22000, "line_total": 80960},
+    {"sku": "NX-SRV-INST", "item": "On-Site Installation & Configuration (per rack)", "quantity": 12, "unit_price": 1800, "line_total": 21600},
+    {"sku": "NX-MAINT-3YR", "item": "3-Year Hardware Maintenance & NBD Support Contract", "quantity": 1, "unit_price": 48500, "line_total": 46075},
+    {"sku": "NX-TRAIN-ENT", "item": "Enterprise Admin Training — 5-Day On-Site (up to 12)", "quantity": 1, "unit_price": 12000, "line_total": 12000}
+  ],
   "delivery_schedule": [
     {
-      "phase": "Phase 1 - Infrastructure",
+      "phase": "Phase 1 — Infrastructure",
       "items": "Server Racks (qty 6), UPS (qty 3)",
       "delivery_date": "2026-07-15",
-      "destination": "Chicago, IL",
+      "destination": "Acme Corp Data Centre 350 East Cermak Rd, Chicago IL 60616 United States",
       "status": "Scheduled"
     },
     {
-      "phase": "Phase 2 - Networking",
+      "phase": "Phase 2 — Networking",
       "items": "48-Port Switches (all), Fibre Cables (all)",
       "delivery_date": "2026-08-01",
-      "destination": "Chicago, IL",
+      "destination": "Acme Corp Data Centre 350 East Cermak Rd, Chicago IL 60616 United States",
       "status": "Scheduled"
+    },
+    {
+      "phase": "Phase 3 — Security",
+      "items": "NGFW Cluster (all), Remaining Racks",
+      "delivery_date": "2026-08-20",
+      "destination": "Acme Corp HQ 1200 Innovation Drive San Francisco CA 94105",
+      "status": "Pending"
+    },
+    {
+      "phase": "Phase 4 — Services",
+      "items": "Installation, Training",
+      "delivery_date": "2026-09-01",
+      "destination": "Acme Corp HQ 1200 Innovation Drive San Francisco CA 94105",
+      "status": "Pending"
     }
   ]
 }
 ```
 
+If your document has no pricing table or delivery schedule, Box AI leaves
+those keys out of the raw extraction, and the procurement record shows empty
+`line_items` and `milestones` lists.
+
 ## How it works
 
 1. `box_client.py` authenticates as the app's Service Account with CCG.
 2. `schema.py` defines the fields to pull, including the `vendor` struct and
-   the `delivery_schedule` table.
+   the `pricing_table` and `delivery_schedule` tables. The `delivery_date`
+   sub-field has its own `prompt`, because the sample agreement gives the last
+   milestone as a date range. Without it, Box AI can return `null` for that
+   date.
 3. `extract.py` sends that schema to `POST /2.0/ai/extract_structured`,
    referencing the Enhanced Extract Agent by ID (`enhanced_extract_agent`).
    The agent is predefined, so there is nothing to create or configure.
