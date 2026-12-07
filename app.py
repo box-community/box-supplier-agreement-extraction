@@ -1,8 +1,8 @@
 """Run the extraction and map the result into a procurement record.
 
-Box AI returns ``vendor`` as a nested object and ``delivery_schedule`` as
-a list of rows, so the response maps straight onto a downstream record
-without any string parsing.
+Box AI returns ``vendor`` as a nested object, and ``pricing_table`` and
+``delivery_schedule`` as lists of rows, so the response maps straight onto
+a downstream record without any string parsing.
 """
 
 import json
@@ -18,6 +18,7 @@ load_dotenv()
 
 def to_procurement_record(answer: dict) -> dict:
     vendor = answer.get("vendor", {})
+    pricing = answer.get("pricing_table", [])
     schedule = answer.get("delivery_schedule", [])
 
     return {
@@ -27,6 +28,16 @@ def to_procurement_record(answer: dict) -> dict:
         "vendor_email": vendor.get("email"),
         "payment_terms": answer.get("payment_terms"),
         "effective_date": answer.get("agreement_effective_date"),
+        "line_items": [
+            {
+                "sku": row.get("sku"),
+                "item": row.get("item"),
+                "quantity": row.get("quantity"),
+                "unit_price": row.get("unit_price"),
+                "line_total": row.get("line_total"),
+            }
+            for row in pricing
+        ],
         "milestones": [
             {
                 "phase": row.get("phase"),
